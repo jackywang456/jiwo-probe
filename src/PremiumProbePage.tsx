@@ -21,7 +21,7 @@ import './premium-probe.css'
 import { historyPingSeries, isIpv6Ping, primaryPing } from './ping-groups'
 import { serverHealth, averageLatency, percentage, resourcePercentage } from './server-health'
 import { ProviderLogo } from './ProviderLogo'
-import { availabilityCells, availabilityPct, chainLiveSpeed, formatAvailability, formatJitter, hopMatrices, FORWARD_TRAFFIC_NOTE, FORWARD_WALLED_NOTE, FORWARD_TRAFFIC_SETTLE_MINUTES } from './forward-model'
+import { availabilityCells, availabilityPct, chainLiveSpeed, formatAvailability, formatJitter, hopMatrices, FORWARD_TRAFFIC_NOTE, FORWARD_WALLED_NOTE, FORWARD_TRAFFIC_SETTLE_MINUTES, normalizeChain } from './forward-model'
 import { LazyCard } from './LazyCard'
 import { LICENSE_CYCLE_MS, startNameplateMotion } from './license-nameplate-motion'
 
@@ -1551,7 +1551,7 @@ function ForwardChainView({ wsChains }: { wsChains?: ForwardChainData[] }) {
 
   const chains = hasWS ? wsChains : data?.chains || [];
   const activeIdx = Math.min(chainIdx, Math.max(0, chains.length - 1));
-  const chain = chains[activeIdx];
+  const chain = chains[activeIdx] && normalizeChain(chains[activeIdx]);
 
   if (!hasWS && status === "loading" && !data) {
     return <div className="premium-probe-forward-empty">加载转发链数据…</div>;

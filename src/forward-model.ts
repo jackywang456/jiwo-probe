@@ -45,12 +45,51 @@ export function hopTone(group: ForwardChainGroupData): HopTone {
   return latencyTone(group.to_next_ms)
 }
 
-export function chainStatus(chain: ForwardChainData): { status: ForwardStatus; reasons: string[] } {
+/**
+ * 出口是「落地节点」而不是服务器的链：主控下发的出口组没有成员，入口到落地节点这一跳它不探测，
+ * healthy 恒为 false、延迟恒为 0（主控 v0.6.3 实测），照原口径会被误判成中断。
+ */
+export function isLandingChain(chain: ForwardChainData): boolean {
+  const exits = (chain.groups || []).filter((group) => group.role === 'exit')
+  return exits.length > 0 && exits.every((group) => group.servers.length === 0)
+}
+
+/** 落地节点链的当前状态：取主控 24 小时状态条的最后一格；没有状态条时不下结论。 */
+function landingChainState(chain: ForwardChainData): string | null {
+  const cells = chain.cells
+  return typeof cells === 'string' && cells.length ? cells[cells.length - 1] : null
+}
+
+/**
+ * 落地节点链且主控最新一格是「正常」或「降级」时，把出口前最后一个有成员的组标成可用，
+ * 这样拓扑里不会显示「不可达 / 中断」。其他链原样返回。
+ */
+export function normalizeChain(chain: ForwardChainData): ForwardChainData {
+  if (!isLandingChain(chain) || !['o', 'd'].includes(landingChainState(chain) ?? '')) return chain
+  let last = -1
+  chain.groups.forEach((group, index) => { if (group.role !== 'exit' && group.servers.length) last = index })
+  if (last < 0) return chain
+  return {
+    ...chain,
+    groups: chain.groups.map((group, index) => index !== last ? group : {
+      ...group,
+      servers: group.servers.map((server) => server.walled === true ? server : { ...server, healthy: true }),
+    }),
+  }
+}
+
+export function chainStatus(input: ForwardChainData): { status: ForwardStatus; reasons: string[] } {
+  const landing = isLandingChain(input)
+  const landingState = landing ? landingChainState(input) : null
+  const chain = normalizeChain(input)
   const down: string[] = []
   const warn: string[] = []
   const hasLatency = (finite(chain.end_to_end_ms) && chain.end_to_end_ms > 0)
     || (chain.trend || []).some((point) => finite(point.e2e_ms) && point.e2e_ms > 0)
-  if (!hasLatency) down.push('暂无有效延迟数据')
+  if (landing) {
+    if (landingState === 'b') down.push('主控判定中断')
+    else if (landingState === 'd') warn.push('主控判定降级')
+  } else if (!hasLatency) down.push('暂无有效延迟数据')
   for (const group of chain.groups) {
     const health = groupHealth(group)
     if (!health || health.total === 0) continue
@@ -74,7 +113,7 @@ const ORDER: Record<ForwardStatus, number> = { down: 0, warn: 1, ok: 2 }
 /** 异常置顶、偏慢其次，同状态保持主控原顺序。 */
 export function sortChains(chains: ForwardChainData[]) {
   return chains
-    .map((chain, index) => ({ chain, index, ...chainStatus(chain) }))
+    .map((chain, index) => ({ chain: normalizeChain(chain), index, ...chainStatus(chain) }))
     .sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.index - b.index)
 }
 

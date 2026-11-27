@@ -215,3 +215,18 @@ test('逐台延迟矩阵：下一组两台以上才出表，缺的格子留空�
   assert.deepEqual(matrices[0].rows[1].cells, [null, { ms: 0, loss: 0, tone: 'down' }])
   assert.deepEqual(hopMatrices({ ...chain, groups: chain.groups.map(g => ({ ...g, servers: g.servers.map(({ ups, ...s }) => s) })) }), [], '主控没开矩阵开关')
 })
+
+test('落地节点链（出口组没有成员）按主控状态条判断，不因入口 healthy=false 误报中断', async () => {
+  const { chainStatus, normalizeChain } = await import('./forward-model.ts')
+  const chain = {
+    name: '落地链', end_to_end_ms: 0, loss_pct: 0, trend: [], cells: 'nnoo',
+    groups: [
+      { name: '入口组', role: 'entry', to_next_ms: 0, servers: [{ name: 'a', to_next_ms: 0, healthy: false }] },
+      { name: '出口组', role: 'exit', to_next_ms: 0, servers: [] },
+    ],
+  }
+  assert.equal(chainStatus(chain).status, 'ok')
+  assert.equal(normalizeChain(chain).groups[0].servers[0].healthy, true)
+  assert.equal(chainStatus({ ...chain, cells: 'ooob' }).status, 'down')
+  assert.equal(chainStatus({ ...chain, cells: 'oood' }).status, 'warn')
+})
